@@ -3,6 +3,8 @@
 ---@field validate_buffer_for_bookmarks fun(bufnr: number): boolean, string|nil
 ---@field ensure_buffer_for_file fun(filepath: string): number|nil, string|nil
 ---@field toggle_quickfix fun(): nil
+---@field to_relative_path fun(absolute_path: string, base: string): string
+---@field to_absolute_path fun(relative_path: string, base: string): string
 
 ---@type UtilsModule
 ---@diagnostic disable-next-line: missing-fields
@@ -89,6 +91,30 @@ function M.toggle_quickfix()
 		end
 	end
 	vim.cmd("copen")
+end
+
+--- Convert absolute path to relative (given a base path)
+--- If the path doesn't start with base, returns the absolute path unchanged
+---@param absolute_path string The absolute file path
+---@param base string The base path to make relative to
+---@return string relative_path The relative path, or original if outside base
+function M.to_relative_path(absolute_path, base)
+    if absolute_path:sub(1, #base + 1) == base .. "/" then
+        return absolute_path:sub(#base + 2)
+    end
+    return absolute_path
+end
+
+--- Convert relative path to absolute (given a base path)
+--- If the path is already absolute (starts with /), returns it unchanged
+---@param relative_path string The relative file path
+---@param base string The base path to prepend
+---@return string absolute_path The absolute path
+function M.to_absolute_path(relative_path, base)
+	if relative_path:sub(1, 1) == "/" then
+		return relative_path -- already absolute
+	end
+	return base .. "/" .. relative_path
 end
 
 return M

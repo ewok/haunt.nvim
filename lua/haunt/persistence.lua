@@ -33,6 +33,8 @@
 ---@diagnostic disable-next-line: missing-fields
 local M = {}
 
+local utils = require("haunt.utils")
+
 ---@private
 ---@type string|nil
 local custom_data_dir = nil
@@ -91,6 +93,16 @@ local function get_git_branch()
 		return nil
 	end
 	return branch
+end
+
+--- Gets the origin remote URL for current git repo
+---@return string|nil origin_url The origin remote URL, or nil if not available
+local function get_origin_url()
+	local result = vim.fn.systemlist("git remote get-url origin")
+	if vim.v.shell_error == 0 and result[1] and result[1] ~= "" then
+		return result[1]
+	end
+	return nil
 end
 
 --- Set custom data directory
@@ -153,7 +165,8 @@ end
 ---@return string path The full path to the storage file
 function M.get_storage_path()
 	-- Use git root if available, otherwise fall back to CWD
-	local repo_root = get_git_root() or vim.fn.getcwd()
+	local git_root = get_git_root()
+	local repo_root = git_root and get_origin_url() or vim.fn.getcwd()
 
 	-- Use git branch if available, otherwise fall back to "__default__"
 	local branch = get_git_branch() or "__default__"
@@ -172,6 +185,8 @@ function M.get_storage_path()
 end
 
 --- Save bookmarks to JSON file
+--- Uses version 2 format (relative paths + repo identifier) when in a git repo with origin remote
+--- Falls back to version 1 format (absolute paths) otherwise
 ---@param bookmarks table Array of bookmark tables to save
 ---@param filepath? string Optional custom file path (defaults to git-based path)
 ---@return boolean success True if save was successful, false otherwise
@@ -192,11 +207,30 @@ function M.save_bookmarks(bookmarks, filepath)
 	-- Ensure storage directory exists
 	M.ensure_data_dir()
 
-	-- Create data structure with version
-	local data = {
-		version = 1,
-		bookmarks = bookmarks,
-	}
+	-- Check if we're in a git repo with origin remote
+	local git_root = get_git_root()
+	local origin_url = git_root and get_origin_url() or nil
+
+	local data
+	if origin_url then
+		-- Version 2: relative paths with repo identifier
+		local bookmarks_to_save = {}
+		for _, bookmark in ipairs(bookmarks) do
+			local bm_copy = vim.deepcopy(bookmark)
+			bm_copy.file = utils.to_relative_path(bm_copy.file, git_root)
+			table.insert(bookmarks_to_save, bm_copy)
+		end
+		data = {
+			version = 2,
+			repo = origin_url,
+			bookmarks = bookmarks_to_save,
+		}
+	else
+		data = {
+			version = 1,
+			bookmarks = bookmarks,
+		}
+	end
 
 	-- Encode to JSON
 	local ok, json_str = pcall(vim.json.encode, data)
@@ -216,6 +250,7 @@ function M.save_bookmarks(bookmarks, filepath)
 end
 
 --- Load bookmarks from JSON file
+--- Supports both version 1 (absolute paths) and version 2 (relative paths + repo identifier)
 ---@param filepath? string Optional custom file path (defaults to git-based path)
 ---@return table bookmarks Array of bookmarks, or empty table if file doesn't exist or on error
 function M.load_bookmarks(filepath)
@@ -261,19 +296,37 @@ function M.load_bookmarks(filepath)
 		return {}
 	end
 
-	-- Check version compatibility
-	if data.version ~= 1 then
-		vim.notify("haunt.nvim: load_bookmarks: unsupported version: " .. tostring(data.version), vim.log.levels.ERROR)
-		return {}
-	end
-
 	-- Validate bookmarks field
 	if type(data.bookmarks) ~= "table" then
 		vim.notify("haunt.nvim: load_bookmarks: invalid bookmarks field (not a table)", vim.log.levels.ERROR)
 		return {}
 	end
 
-	return data.bookmarks
+	-- Handle different versions
+	if data.version == 1 then
+		-- Version 1: absolute paths, return as-is
+		return data.bookmarks
+	elseif data.version == 2 then
+		-- Version 2: relative paths, convert to absolute using current git root
+		local git_root = get_git_root()
+		if not git_root then
+			vim.notify(
+				"haunt.nvim: load_bookmarks: bookmarks were saved in a git repo, but current dir is not a git repo",
+				vim.log.levels.WARN
+			)
+			return {}
+		end
+
+		-- Convert relative paths to absolute
+		for _, bookmark in ipairs(data.bookmarks) do
+			bookmark.file = utils.to_absolute_path(bookmark.file, git_root)
+		end
+
+		return data.bookmarks
+	else
+		vim.notify("haunt.nvim: load_bookmarks: unsupported version: " .. tostring(data.version), vim.log.levels.ERROR)
+		return {}
+	end
 end
 
 --- Generate a unique bookmark ID
