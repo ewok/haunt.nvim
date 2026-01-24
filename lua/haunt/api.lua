@@ -28,6 +28,8 @@
 ---@field yank_locations fun(opts?: SidekickOpts): boolean
 ---@field cleanup_buffer_tracking fun(bufnr: number)
 ---@field change_data_dir fun(new_dir: string|nil): boolean
+---@field sync_branch fun(): boolean
+---@field handle_branch_change fun(old_storage_path: string, new_branch_name?: string): boolean
 ---@field _reset_for_testing fun()
 
 ---@private
@@ -874,6 +876,104 @@ function M.change_data_dir(new_dir)
 			restoration.restore_buffer_bookmarks(bufnr, _annotations_visible)
 		end
 	end
+
+	return true
+end
+
+--- Check if the git branch has changed and sync bookmarks if needed.
+---
+--- This checks if the current git branch differs from when bookmarks were loaded.
+--- If a change is detected, it saves bookmarks to the old branch's storage file
+--- and loads bookmarks from the new branch's storage file.
+---
+--- Can be called manually via `:HauntRefresh` or automatically via autocmds
+--- (FocusGained, DirChanged, Neogit events).
+---
+---@return boolean branch_changed True if branch changed and was handled
+---
+---@usage >lua
+---   -- Check for branch changes and sync if needed
+---   require('haunt.api').sync_branch()
+--- <
+function M.sync_branch()
+	ensure_modules()
+	---@cast persistence -nil
+
+	-- Invalidate cache to get fresh git info
+	persistence.invalidate_git_cache()
+
+	local old_storage_path = persistence.get_loaded_storage_path()
+	if not old_storage_path then
+		-- No bookmarks loaded yet, nothing to do
+		return false
+	end
+
+	local new_storage_path = persistence.get_storage_path()
+	if not new_storage_path then
+		return false
+	end
+
+	-- If storage path hasn't changed, no branch change occurred
+	if old_storage_path == new_storage_path then
+		return false
+	end
+
+	-- Branch changed! Get the new branch name for the notification
+	local git_info = persistence.get_git_info()
+	local new_branch_name = git_info.branch
+
+	-- Handle the branch change (save to old, load from new)
+	M.handle_branch_change(old_storage_path, new_branch_name)
+
+	return true
+end
+
+--- Handle a git branch change by saving to the old branch and loading from the new one.
+---
+--- This is called when a branch change is detected (via FocusGained, DirChanged, etc.).
+--- It saves current in-memory bookmarks to the OLD branch's storage file,
+--- then reloads bookmarks from the NEW branch's storage file.
+---
+---@param old_storage_path string The storage path for the old branch (where current bookmarks should be saved)
+---@param new_branch_name? string Optional branch name for notification (cosmetic only)
+---@return boolean success True if the change was handled successfully
+function M.handle_branch_change(old_storage_path, new_branch_name)
+	ensure_modules()
+	---@cast store -nil
+	---@cast display -nil
+	---@cast persistence -nil
+	---@cast restoration -nil
+
+	-- Save current bookmarks to the OLD branch's storage file
+	store.save(old_storage_path)
+
+	-- Clear visuals from all loaded buffers
+	for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
+		if vim.api.nvim_buf_is_loaded(bufnr) and vim.api.nvim_buf_is_valid(bufnr) then
+			display.clear_buffer_marks(bufnr)
+			display.clear_buffer_signs(bufnr)
+		end
+	end
+
+	-- Clear restoration tracking so buffers can be re-restored
+	restoration.reset_tracking()
+
+	-- Reload bookmarks from the NEW branch (current git state)
+	store.reload()
+
+	-- Restore visuals for all loaded buffers
+	for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
+		if vim.api.nvim_buf_is_loaded(bufnr) and vim.api.nvim_buf_is_valid(bufnr) then
+			restoration.restore_buffer_bookmarks(bufnr, _annotations_visible)
+		end
+	end
+
+	-- Notify the user
+	local msg = "haunt.nvim: Bookmarks reloaded"
+	if new_branch_name then
+		msg = msg .. " for branch '" .. new_branch_name .. "'"
+	end
+	vim.notify(msg, vim.log.levels.INFO)
 
 	return true
 end

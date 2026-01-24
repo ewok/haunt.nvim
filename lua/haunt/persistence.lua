@@ -23,6 +23,9 @@
 ---@field ensure_data_dir fun(): string|nil, string|nil
 ---@field get_git_info fun(): {root: string|nil, branch: string|nil}
 ---@field get_storage_path fun(): string|nil, string|nil
+---@field invalidate_git_cache fun()
+---@field get_loaded_storage_path fun(): string|nil
+---@field set_loaded_storage_path fun(path: string|nil)
 ---@field save_bookmarks fun(bookmarks: Bookmark[], filepath?: string): boolean
 ---@field load_bookmarks fun(filepath?: string): Bookmark[]|nil
 ---@field create_bookmark fun(file: string, line: number, note?: string): Bookmark|nil, string|nil
@@ -46,6 +49,11 @@ local _git_info_cache = nil
 local _cache_time = 0
 ---@type number
 local CACHE_TTL = 5000 -- 5 seconds in milliseconds
+
+-- Track the storage path from which bookmarks were last loaded
+-- Used to detect branch changes and save to the correct location
+---@type string|nil
+local _loaded_storage_path = nil
 
 -- Track if we've already warned about git not being available
 ---@type boolean
@@ -157,6 +165,28 @@ function M.get_git_info()
 	_cache_time = now
 
 	return result
+end
+
+--- Invalidate the git info cache
+--- Call this when you suspect the branch may have changed externally
+--- (e.g., on FocusGained, after shell commands, etc.)
+function M.invalidate_git_cache()
+	_git_info_cache = nil
+	_cache_time = 0
+end
+
+--- Get the storage path from which bookmarks were last loaded
+--- Returns nil if no bookmarks have been loaded yet
+---@return string|nil path The storage path, or nil if not set
+function M.get_loaded_storage_path()
+	return _loaded_storage_path
+end
+
+--- Set the storage path from which bookmarks were loaded
+--- Called by store.lua after loading bookmarks
+---@param path string|nil The storage path to track
+function M.set_loaded_storage_path(path)
+	_loaded_storage_path = path
 end
 
 --- Generates a storage path for the current git repository and branch

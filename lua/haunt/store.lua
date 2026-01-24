@@ -3,7 +3,7 @@
 ---@field has_bookmarks fun(): boolean
 ---@field load fun(): boolean
 ---@field reload fun()
----@field save fun(): boolean
+---@field save fun(filepath?: string): boolean
 ---@field get_quickfix_items fun(opts?: QuickfixOpts): QuickfixItem[]
 ---@field find_by_id fun(bookmark_id: string): Bookmark|nil, number|nil
 ---@field get_bookmark_at_line fun(filepath: string, line: number): Bookmark|nil, number|nil
@@ -287,13 +287,16 @@ function M.load()
 	end
 	_loaded = true
 
+	-- Track which storage path we loaded from (for branch change detection)
+	persistence.set_loaded_storage_path(persistence.get_storage_path())
+
 	return true
 end
 
 --- Reset state and reload bookmarks from persistent storage.
 ---
 --- Clears all in-memory bookmarks and reloads from disk.
---- Used when changing data_dir to load from a new location.
+--- Used when changing data_dir or when branch changes.
 function M.reload()
 	bookmarks = {}
 	bookmarks_by_file = {}
@@ -306,11 +309,12 @@ end
 --- Bookmarks are auto-saved on buffer hide and Neovim exit, but you can
 --- call this manually to force a save.
 ---
+---@param filepath? string Optional specific file path to save to (used for branch change handling)
 ---@return boolean success True if save succeeded
-function M.save()
+function M.save(filepath)
 	ensure_persistence()
 	---@cast persistence -nil
-	local success = persistence.save_bookmarks(bookmarks)
+	local success = persistence.save_bookmarks(bookmarks, filepath)
 	return success
 end
 

@@ -14,6 +14,7 @@
 --- `:HauntClear` - Clear all bookmarks in current buffer
 --- `:HauntClearAll` - Clear all bookmarks across all files
 --- `:HauntChangeDataDir [path]` - Change bookmark data directory (for project-specific bookmarks)
+--- `:HauntRefresh` - Check for git branch changes and reload bookmarks if needed
 ---
 
 -- haunt.nvim plugin loader
@@ -43,6 +44,7 @@ local commands = {
 	HauntQf = { fn = "to_quickfix", desc = "Send Buffer Annotations to Quickfix List", args = { current_buffer = true } },
 	HauntQfAll = { fn = "to_quickfix", desc = "Send All Annotations to Quickfix List" },
 	HauntChangeDataDir = { fn = "change_data_dir", desc = "Change bookmark data directory", has_args = true },
+	HauntRefresh = { fn = "sync_branch", desc = "Check for git branch changes and reload bookmarks if needed"}
 }
 
 for name, info in pairs(commands) do

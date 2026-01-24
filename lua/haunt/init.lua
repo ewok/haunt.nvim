@@ -204,11 +204,17 @@ local function has_bookmarks()
 end
 
 local function save_all_bookmarks()
+	-- Check for branch change first - if detected, sync_branch
+	-- will save to the old branch and reload from the new one
+	local api = require("haunt.api")
+	if api.sync_branch() then
+		return
+	end
+
 	if not has_bookmarks() then
 		return
 	end
 
-	local api = require("haunt.api")
 	if api.save then
 		api.save()
 	end
